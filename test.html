@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>课堂音量管理器</title>
+<style>
+  body{font-family:PingFang SC,Helvetica,微软雅黑;text-align:center;padding:40px;background:#fafafa}
+  h1{margin-bottom:30px}
+  .mode{margin:20px auto}
+  .box{width:360px;margin:30px auto;padding:30px;border-radius:12px;background:#fff;box-shadow:0 4px 18px rgba(0,0,0,.08)}
+  .db{font-size:56px;font-weight:bold;margin:10px 0}
+  .tip{font-size:20px;margin-top:10px}
+  .good{color:#52c41a}
+  .warn{color:#faad14}
+  .bad {color:#ff4d4f}
+  button{width:140px;height:40px;border:none;border-radius:4px;background:#1890ff;color:#fff;font-size:16px;cursor:pointer}
+  button:active{background:#096dd9}
+</style>
+</head>
+<body>
+<h1>课堂音量管理器</h1>
+
+<div class="mode">
+  <label><input type="radio" name="mode" value="morning" checked> 早读模式（≥30 为达标）</label>
+  <label><input type="radio" name="mode" value="silent"> 自习模式（≤30 为达标）</label>
+</div>
+
+<div class="box">
+  <div class="db" id="db">--</div>
+  <div class="tip" id="tip">点击下方按钮开始测音量</div>
+</div>
+
+<button id="btn">开始</button>
+
+<script>
+const $ = id => document.getElementById(id);
+let stream;               // 麦克风流
+let ani;                  // 动画帧 id
+const dbEl  = $('db');
+const tipEl = $('tip');
+const btn   = $('btn');
+
+btn.onclick = async () => {
+  if (stream) {           // 已经在测了就停止
+    stop();
+    return;
+  }
+  // 1. 取麦克风权限
+  stream = await navigator.mediaDevices.getUserMedia({audio:true, video:false});
+  const ctx  = new AudioContext();
+  const src  = ctx.createMediaStreamSource(stream);
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 2048;
+  src.connect(analyser);
+
+  // 2. 循环采样
+  const data = new Uint8Array(analyser.frequencyBinCount);
+  function loop(){
+    analyser.getByteFrequencyData(data);
+    // 把频域幅值换算成大概的分贝（0-100 映射）
+    let sum = 0;
+    for(let v of data) sum += v;
+    let val = Math.round(sum / data.length);
+    render(val);
+    ani = requestAnimationFrame(loop);
+  }
+  loop();
+  btn.textContent = '停止';
+};
+
+function render(val){
+  dbEl.textContent = val;
+  const mode = document.querySelector('input[name="mode"]:checked').value;
+  if (mode === 'morning') {
+    if (val >= 30) { dbEl.className='db good'; tipEl.className='tip good'; tipEl.textContent='请继续保持大声朗读！'; }
+    else           { dbEl.className='db bad';  tipEl.className='tip bad';  tipEl.textContent='请大声朗读，让知识充满教室！'; }
+  } else {
+    if (val <= 30) { dbEl.className='db good'; tipEl.className='tip good'; tipEl.textContent='非常安静，适合深度思考'; }
+    else if (val <= 40) { dbEl.className='db warn'; tipEl.className='tip warn'; tipEl.textContent='声音略大，请注意'; }
+    else           { dbEl.className='db bad';  tipEl.className='tip bad';  tipEl.textContent='请保持安静，不要打扰他人'; }
+  }
+}
+
+function stop(){
+  cancelAnimationFrame(ani);
+  if (stream) { stream.getTracks().forEach(t=>t.stop()); stream=null; }
+  btn.textContent = '开始';
+  dbEl.textContent = '--';
+  tipEl.textContent = '点击下方按钮开始测音量';
+}
+</script>
+</body>
+</html>
